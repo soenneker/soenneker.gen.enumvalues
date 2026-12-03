@@ -87,7 +87,10 @@ public sealed partial class EnumValueSourceGenerator : IIncrementalGenerator
 
         var results = combined.SelectMany(static (tuple, cancellationToken) =>
         {
-            var results = ImmutableArray.CreateBuilder<EnumGenerationResult>();
+            if (tuple.source.candidates.IsEmpty)
+                return ImmutableArray<EnumGenerationResult>.Empty;
+
+            var results = ImmutableArray.CreateBuilder<EnumGenerationResult>(tuple.source.candidates.Length);
             var seen = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
             foreach (EnumTypeCandidate? candidate in tuple.source.candidates)
             {
@@ -98,7 +101,7 @@ public sealed partial class EnumValueSourceGenerator : IIncrementalGenerator
                 ProcessCandidate(result, tuple.source.compilation, candidate.EnumType, candidate.ValueType, tuple.sizeDependentMethodImplOption);
                 results.Add(result);
             }
-            return results.ToImmutable();
+            return results.Count == results.Capacity ? results.MoveToImmutable() : results.ToImmutable();
         }).WithTrackingName("EnumModels");
         // Equality of the emission model stops unrelated edits from rebuilding
         // every generated source. Semantic discovery still observes changes to included
