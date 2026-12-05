@@ -36,7 +36,7 @@
             <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
         </PackageReference>
         <PackageReference Include="Soenneker.Tests.Benchmark" Version="11.0.273" />
-        <PackageReference Include="TUnit" Version="1.90.4" />
+        <PackageReference Include="TUnit" Version="1.90.5" />
     </ItemGroup>
 
     <ItemGroup>
