@@ -425,9 +425,7 @@ public sealed partial class EnumValueSourceGenerator : IIncrementalGenerator
             return;
         }
 
-        List<EnumInstance> ownInstances = GatherInstances(context, compilation, enumType, valueType);
-
-        var instances = new List<EnumInstance>(ownInstances);
+        List<EnumInstance> instances = GatherInstances(context, compilation, enumType, valueType);
         ImmutableArray<INamedTypeSymbol> includeTypes = GetIncludeEnumValuesSourceTypes(enumType, compilation);
         foreach (INamedTypeSymbol sourceType in includeTypes)
         {
