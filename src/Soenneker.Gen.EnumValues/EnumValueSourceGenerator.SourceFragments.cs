@@ -1,4 +1,5 @@
 using Microsoft.CodeAnalysis;
+using Soenneker.Gen.EnumValues.Dtos;
 using System.Collections.Generic;
 using System.Text;
 
@@ -161,7 +162,7 @@ public sealed partial class EnumValueSourceGenerator
         }
     }
 
-    private static void AppendStringConstantSwitchBody(StringBuilder source, List<(string ConstantName, string TargetName)> items, string paramName,
+    private static void AppendStringConstantSwitchBody(StringBuilder source, List<EnumInstance> instances, string paramName,
         int indentLevel)
     {
         string indent = new(' ', indentLevel * 4);
@@ -173,13 +174,14 @@ public sealed partial class EnumValueSourceGenerator
               .AppendLine(")");
         source.Append(indent)
               .AppendLine("{");
-        foreach ((string constantName, string targetName) in items)
+        foreach (EnumInstance instance in instances)
         {
             source.Append(innerIndent)
                   .Append("case ")
-                  .Append(constantName)
+                  .Append(instance.Name)
+                  .Append(paramName == "name" ? "Name" : "Value")
                   .Append(": result = ")
-                  .Append(targetName)
+                  .Append(instance.Name)
                   .AppendLine("; return true;");
         }
 

@@ -1,6 +1,5 @@
 using Microsoft.CodeAnalysis;
 using System.Collections.Generic;
-using System.Text;
 
 namespace Soenneker.Gen.EnumValues.Dtos;
 
@@ -27,14 +26,9 @@ internal readonly struct EnumSourceBuildContext : System.IEquatable<EnumSourceBu
     public readonly bool IsStringValue;
     public readonly bool UseIdBacking;
     public readonly string ValueTryFromSignature;
-    public readonly List<(string ConstantName, string TargetName)> ValueItems;
-    public readonly List<(string ConstantName, string TargetName)> NameItems;
-    public readonly List<(string Text, string TargetName)> NameSpanItems;
-    public readonly List<(string Text, string TargetName)> ValueSpanItems;
     public readonly string StjReadRawValueCode;
     public readonly string StjWriteValueCode;
     public readonly string? SizeDependentMethodImplOption;
-    public readonly byte[][] ValueUtf8Bytes;
     public readonly bool[] ExistingValueConstants;
     public readonly bool[] ExistingNameConstants;
     public readonly bool[] ExistingInstances;
@@ -42,8 +36,7 @@ internal readonly struct EnumSourceBuildContext : System.IEquatable<EnumSourceBu
     public EnumSourceBuildContext(INamedTypeSymbol enumType, INamedTypeSymbol valueType, List<EnumInstance> instances, bool hasValueProperty,
         bool hasValueIdConstructor, bool hasNameProperty, string enumTypeName, string valueTypeName, string ns, string kind,
         string stjConverterTypeName, string typeConverterName, bool isStringValue, bool useIdBacking,
-        string valueTryFromSignature, List<(string ConstantName, string TargetName)> valueItems, List<(string ConstantName, string TargetName)> nameItems,
-        List<(string Text, string TargetName)> nameSpanItems, List<(string Text, string TargetName)> valueSpanItems, string stjReadRawValueCode,
+        string valueTryFromSignature, string stjReadRawValueCode,
         string stjWriteValueCode, string? sizeDependentMethodImplOption)
     {
         EnumTypeSimpleName = enumType.Name;
@@ -67,16 +60,9 @@ internal readonly struct EnumSourceBuildContext : System.IEquatable<EnumSourceBu
         IsStringValue = isStringValue;
         UseIdBacking = useIdBacking;
         ValueTryFromSignature = valueTryFromSignature;
-        ValueItems = valueItems;
-        NameItems = nameItems;
-        NameSpanItems = nameSpanItems;
-        ValueSpanItems = valueSpanItems;
         StjReadRawValueCode = stjReadRawValueCode;
         StjWriteValueCode = stjWriteValueCode;
         SizeDependentMethodImplOption = sizeDependentMethodImplOption;
-        ValueUtf8Bytes = isStringValue ? new byte[instances.Count][] : System.Array.Empty<byte[]>();
-        for (var i = 0; i < ValueUtf8Bytes.Length; i++)
-            ValueUtf8Bytes[i] = Encoding.UTF8.GetBytes(instances[i].StringValue ?? string.Empty);
         ExistingValueConstants = new bool[instances.Count];
         ExistingNameConstants = new bool[instances.Count];
         ExistingInstances = new bool[instances.Count];

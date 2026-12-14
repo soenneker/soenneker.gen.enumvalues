@@ -307,7 +307,7 @@ public sealed partial class EnumValueSourceGenerator : IIncrementalGenerator
             if (syntaxReference.GetSyntax() is not TypeDeclarationSyntax typeDeclaration)
                 continue;
 
-            SemanticModel semanticModel = compilation.GetSemanticModel(typeDeclaration.SyntaxTree);
+            SemanticModel? semanticModel = null;
             SyntaxList<AttributeListSyntax> attributeLists = typeDeclaration.AttributeLists;
 
             for (var i = 0; i < attributeLists.Count; i++)
@@ -327,6 +327,7 @@ public sealed partial class EnumValueSourceGenerator : IIncrementalGenerator
                     if (expression is not TypeOfExpressionSyntax typeOfExpression)
                         continue;
 
+                    semanticModel ??= compilation.GetSemanticModel(typeDeclaration.SyntaxTree);
                     ITypeSymbol? resolvedType = semanticModel.GetTypeInfo(typeOfExpression.Type)
                                                              .Type;
                     if (resolvedType is INamedTypeSymbol sourceType)
@@ -365,7 +366,7 @@ public sealed partial class EnumValueSourceGenerator : IIncrementalGenerator
             if (syntaxReference.GetSyntax() is not TypeDeclarationSyntax typeDeclaration)
                 continue;
 
-            SemanticModel semanticModel = compilation.GetSemanticModel(typeDeclaration.SyntaxTree);
+            SemanticModel? semanticModel = null;
             SyntaxList<AttributeListSyntax> attributeLists = typeDeclaration.AttributeLists;
             for (var i = 0; i < attributeLists.Count; i++)
             {
@@ -382,6 +383,7 @@ public sealed partial class EnumValueSourceGenerator : IIncrementalGenerator
                         return valueType is not null;
                     }
 
+                    semanticModel ??= compilation.GetSemanticModel(typeDeclaration.SyntaxTree);
                     ITypeSymbol? resolvedType = semanticModel.GetTypeInfo(genericArgTypeSyntax)
                                                              .Type;
                     if (resolvedType is INamedTypeSymbol genericValueType)
@@ -425,7 +427,8 @@ public sealed partial class EnumValueSourceGenerator : IIncrementalGenerator
             return;
         }
 
-        List<EnumInstance> instances = GatherInstances(context, compilation, enumType, valueType);
+        var instances = new List<EnumInstance>();
+        GatherInstancesCore(context, compilation, enumType, valueType, null, instances);
         ImmutableArray<INamedTypeSymbol> includeTypes = GetIncludeEnumValuesSourceTypes(enumType, compilation);
         foreach (INamedTypeSymbol sourceType in includeTypes)
         {
@@ -437,10 +440,7 @@ public sealed partial class EnumValueSourceGenerator : IIncrementalGenerator
                 return;
             }
 
-            List<EnumInstance> included = GatherInstancesFromType(context, compilation, sourceType, valueType, sourceType.Name);
-            foreach (EnumInstance inst in included)
-                instances.Add(new EnumInstance(inst.Name, inst.ValueLiteral, inst.StringValue, inst.Location, id: null, inst.SourceTypeName,
-                    inst.ValueJsonString));
+            GatherInstancesCore(context, compilation, sourceType, valueType, sourceType.Name, instances);
         }
 
         if (instances.Count == 0)
@@ -476,12 +476,8 @@ public sealed partial class EnumValueSourceGenerator : IIncrementalGenerator
         }
 
         // Valid emission models must not retain syntax trees through locations.
-        for (var i = 0; i < instances.Count; i++)
-        {
-            EnumInstance instance = instances[i];
-            instances[i] = new EnumInstance(instance.Name, instance.ValueLiteral, instance.StringValue, Location.None,
-                instance.Id, instance.SourceTypeName, instance.ValueJsonString);
-        }
+        foreach (EnumInstance instance in instances)
+            instance.ReleaseLocation();
 
         bool hasValueProperty = HasValueProperty(enumType, valueType);
         bool hasValueIdConstructor = HasValueIdConstructor(enumType, valueType);
@@ -515,16 +511,7 @@ public sealed partial class EnumValueSourceGenerator : IIncrementalGenerator
         var ctx = new EnumSourceBuildContext(enumType, valueType, instances, hasValueProperty, hasValueIdConstructor, hasNameProperty,
             enumTypeName, valueTypeName, ns, enumType.TypeKind == TypeKind.Struct ? "struct" : "class", enumType.Name + "JsonConverter",
             enumType.Name + "TypeConverter", isStringValue, useIdBacking,
-            isStringValue ? "string? value" : valueTypeName + " value", isStringValue
-                ? instances.Select(static instance => (instance.Name + "Value", instance.Name))
-                           .ToList()
-                : instances.Select(static instance => (instance.StringValue ?? string.Empty, instance.Name))
-                           .ToList(), instances.Select(static instance => (instance.Name + "Name", instance.Name))
-                                               .ToList(), instances.Select(static instance => (instance.Name, instance.Name))
-                                                                   .ToList(), isStringValue
-                ? instances.Select(static instance => (instance.StringValue ?? string.Empty, instance.Name))
-                           .ToList()
-                : new List<(string Text, string TargetName)>(), BuildReadRawValueCode(valueType), BuildWriteValueCode(valueType), sizeDependentMethodImplOption);
+            isStringValue ? "string? value" : valueTypeName + " value", BuildReadRawValueCode(valueType), BuildWriteValueCode(valueType), sizeDependentMethodImplOption);
 
         return ctx;
     }
@@ -610,7 +597,7 @@ public sealed partial class EnumValueSourceGenerator : IIncrementalGenerator
               .AppendLine(".TryFromName(name, out _);");
     }
 
-    private static void AppendSpanFirstCharSwitchBody(StringBuilder source, List<(string Text, string TargetName)> items, string inputIdentifier,
+    private static void AppendSpanFirstCharSwitchBody(StringBuilder source, List<EnumInstance> instances, string inputIdentifier,
         int indentLevel)
     {
         // Let Roslyn choose the length/character decision tree for constant spans.
@@ -618,10 +605,11 @@ public sealed partial class EnumValueSourceGenerator : IIncrementalGenerator
         string indent = new(' ', indentLevel * 4);
         source.Append(indent).Append("switch (").Append(inputIdentifier).AppendLine(")");
         source.Append(indent).AppendLine("{");
-        foreach ((string text, string targetName) in items)
+        foreach (EnumInstance instance in instances)
         {
+            string text = inputIdentifier == "name" ? instance.Name : instance.StringValue ?? string.Empty;
             source.Append(indent).Append("    case \"").Append(EscapeString(text)).Append("\": result = ")
-                  .Append(targetName).AppendLine("; return true;");
+                  .Append(instance.Name).AppendLine("; return true;");
         }
         source.Append(indent).AppendLine("    default: result = default!; return false;");
         source.Append(indent).AppendLine("}");

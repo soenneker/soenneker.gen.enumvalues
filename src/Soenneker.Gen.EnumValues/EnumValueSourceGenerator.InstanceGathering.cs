@@ -91,23 +91,14 @@ public sealed partial class EnumValueSourceGenerator
         return false;
     }
 
-    private static List<EnumInstance> GatherInstances(EnumGenerationResult context, Compilation compilation, INamedTypeSymbol enumType,
-        INamedTypeSymbol valueType)
-    {
-        return GatherInstancesCore(context, compilation, enumType, valueType, sourceTypeName: null);
-    }
+    private static readonly IComparer<EnumInstance> _sourceOrder = Comparer<EnumInstance>.Create(
+        static (left, right) => left.Location.SourceSpan.Start.CompareTo(right.Location.SourceSpan.Start));
 
-    private static List<EnumInstance> GatherInstancesFromType(EnumGenerationResult context, Compilation compilation, INamedTypeSymbol sourceType,
-        INamedTypeSymbol valueType, string sourceTypeName)
+    private static void GatherInstancesCore(EnumGenerationResult context, Compilation compilation, INamedTypeSymbol enumType,
+        INamedTypeSymbol valueType, string? sourceTypeName, List<EnumInstance> result)
     {
-        return GatherInstancesCore(context, compilation, sourceType, valueType, sourceTypeName);
-    }
-
-    private static List<EnumInstance> GatherInstancesCore(EnumGenerationResult context, Compilation compilation, INamedTypeSymbol enumType,
-        INamedTypeSymbol valueType, string? sourceTypeName)
-    {
-        var result = new List<EnumInstance>();
-
+        int start = result.Count;
+        SemanticModel? semanticModel = null;
         foreach (ISymbol member in enumType.GetMembers())
         {
             if (member is IFieldSymbol fieldSymbol)
@@ -115,13 +106,13 @@ public sealed partial class EnumValueSourceGenerator
                 if (!fieldSymbol.IsStatic || !SymbolEqualityComparer.Default.Equals(fieldSymbol.Type, enumType))
                     continue;
 
-                if (TryGetValueLiteralFromField(compilation, fieldSymbol, valueType, out string? valueLiteral, out string? stringValue, out Location? location,
+                if (TryGetValueLiteralFromField(compilation, ref semanticModel, fieldSymbol, valueType, out string? valueLiteral, out string? stringValue, out Location? location,
                         out byte? id, out Location? ordinalErrorLocation, out string? valueJsonString))
                 {
                     if (ordinalErrorLocation is not null)
                         context.ReportDiagnostic(Diagnostic.Create(_ordinalNotAllowedDescriptor, ordinalErrorLocation, stringValue ?? valueLiteral ?? ""));
                     result.Add(new EnumInstance(fieldSymbol.Name, valueLiteral!, stringValue,
-                        location ?? fieldSymbol.Locations.FirstOrDefault() ?? Location.None, id, sourceTypeName, valueJsonString));
+                        location ?? fieldSymbol.Locations.FirstOrDefault() ?? Location.None, sourceTypeName is null ? id : null, sourceTypeName, valueJsonString));
                 }
             }
             else if (member is IPropertySymbol propertySymbol)
@@ -129,23 +120,21 @@ public sealed partial class EnumValueSourceGenerator
                 if (!propertySymbol.IsStatic || !SymbolEqualityComparer.Default.Equals(propertySymbol.Type, enumType))
                     continue;
 
-                if (TryGetValueLiteralFromProperty(compilation, propertySymbol, valueType, out string? valueLiteral, out string? stringValue,
+                if (TryGetValueLiteralFromProperty(compilation, ref semanticModel, propertySymbol, valueType, out string? valueLiteral, out string? stringValue,
                         out Location? location, out byte? id, out Location? ordinalErrorLocation, out string? valueJsonString))
                 {
                     if (ordinalErrorLocation is not null)
                         context.ReportDiagnostic(Diagnostic.Create(_ordinalNotAllowedDescriptor, ordinalErrorLocation, stringValue ?? valueLiteral ?? ""));
                     result.Add(new EnumInstance(propertySymbol.Name, valueLiteral!, stringValue,
-                        location ?? propertySymbol.Locations.FirstOrDefault() ?? Location.None, id, sourceTypeName, valueJsonString));
+                        location ?? propertySymbol.Locations.FirstOrDefault() ?? Location.None, sourceTypeName is null ? id : null, sourceTypeName, valueJsonString));
                 }
             }
         }
 
-        result.Sort(static (left, right) => left.Location.SourceSpan.Start.CompareTo(right.Location.SourceSpan.Start));
-
-        return result;
+        result.Sort(start, result.Count - start, _sourceOrder);
     }
 
-    private static bool TryGetValueLiteralFromField(Compilation compilation, IFieldSymbol symbol, INamedTypeSymbol valueType, out string? valueLiteral,
+    private static bool TryGetValueLiteralFromField(Compilation compilation, ref SemanticModel? semanticModel, IFieldSymbol symbol, INamedTypeSymbol valueType, out string? valueLiteral,
         out string? stringValue, out Location? location, out byte? id, out Location? ordinalErrorLocation, out string? valueJsonString)
     {
         valueLiteral = null;
@@ -164,14 +153,15 @@ public sealed partial class EnumValueSourceGenerator
             if (initializer is null)
                 continue;
 
-            SemanticModel semanticModel = compilation.GetSemanticModel(initializer.SyntaxTree);
+            if (semanticModel?.SyntaxTree != initializer.SyntaxTree)
+                semanticModel = compilation.GetSemanticModel(initializer.SyntaxTree);
 
             if (TryGetValueLiteralFromInitializer(semanticModel, initializer.Value, valueType, out valueLiteral, out stringValue, out id,
                     out bool hasExplicitOrdinal, out valueJsonString))
             {
                 location = initializer.GetLocation();
                 if (hasExplicitOrdinal)
-                    ordinalErrorLocation = initializer.GetLocation();
+                    ordinalErrorLocation = location;
                 return true;
             }
         }
@@ -179,7 +169,7 @@ public sealed partial class EnumValueSourceGenerator
         return false;
     }
 
-    private static bool TryGetValueLiteralFromProperty(Compilation compilation, IPropertySymbol symbol, INamedTypeSymbol valueType, out string? valueLiteral,
+    private static bool TryGetValueLiteralFromProperty(Compilation compilation, ref SemanticModel? semanticModel, IPropertySymbol symbol, INamedTypeSymbol valueType, out string? valueLiteral,
         out string? stringValue, out Location? location, out byte? id, out Location? ordinalErrorLocation, out string? valueJsonString)
     {
         valueLiteral = null;
@@ -199,14 +189,15 @@ public sealed partial class EnumValueSourceGenerator
             if (expression is null)
                 continue;
 
-            SemanticModel semanticModel = compilation.GetSemanticModel(expression.SyntaxTree);
+            if (semanticModel?.SyntaxTree != expression.SyntaxTree)
+                semanticModel = compilation.GetSemanticModel(expression.SyntaxTree);
 
             if (TryGetValueLiteralFromInitializer(semanticModel, expression, valueType, out valueLiteral, out stringValue, out id, out bool hasExplicitOrdinal,
                     out valueJsonString))
             {
                 location = expression.GetLocation();
                 if (hasExplicitOrdinal)
-                    ordinalErrorLocation = expression.GetLocation();
+                    ordinalErrorLocation = location;
                 return true;
             }
         }

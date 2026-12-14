@@ -362,7 +362,7 @@ public sealed partial class EnumValueSourceGenerator
                   .Append(ctx.EnumTypeName)
                   .AppendLine(" result)");
             source.AppendLine("    {");
-            AppendSpanFirstCharSwitchBody(source, ctx.ValueSpanItems, "value", 2);
+            AppendSpanFirstCharSwitchBody(source, ctx.Instances, "value", 2);
             source.AppendLine("    }");
             source.AppendLine();
             AppendXmlSummary(source, "    ", "Tries to parse a value from the specified string.");
@@ -373,7 +373,7 @@ public sealed partial class EnumValueSourceGenerator
             source.AppendLine("    {");
             source.AppendLine("        if (value is null) { result = default!; return false; }");
             source.AppendLine();
-            AppendStringConstantSwitchBody(source, ctx.ValueItems, "value", 2);
+            AppendStringConstantSwitchBody(source, ctx.Instances, "value", 2);
             source.AppendLine();
         }
         else
@@ -430,7 +430,7 @@ public sealed partial class EnumValueSourceGenerator
               .Append(ctx.EnumTypeName)
               .AppendLine(" result)");
         source.AppendLine("    {");
-        AppendSpanFirstCharSwitchBody(source, ctx.NameSpanItems, "name", 2);
+        AppendSpanFirstCharSwitchBody(source, ctx.Instances, "name", 2);
         source.AppendLine("    }");
         source.AppendLine();
         AppendXmlSummary(source, "    ", "Tries to parse an instance from the specified name.");
@@ -441,7 +441,7 @@ public sealed partial class EnumValueSourceGenerator
         source.AppendLine("    {");
         source.AppendLine("        if (name is null) { result = default!; return false; }");
         source.AppendLine();
-        AppendStringConstantSwitchBody(source, ctx.NameItems, "name", 2);
+        AppendStringConstantSwitchBody(source, ctx.Instances, "name", 2);
         source.AppendLine("    }");
         source.AppendLine();
 
@@ -1074,11 +1074,10 @@ public sealed partial class EnumValueSourceGenerator
         source.AppendLine("    }");
     }
 
-    private static int GetUtf8DispatchIndex(in EnumSourceBuildContext ctx, System.Collections.Generic.List<int> indexes, int length)
+    private static int GetUtf8DispatchIndex(byte[][] values, System.Collections.Generic.List<int> indexes, int length, int[] counts)
     {
         // Minimize collisions instead of always probing the first byte. Values such
         // as common-prefix-01 and common-prefix-02 otherwise become a linear scan.
-        var counts = new int[256];
         int bestIndex = 0;
         int bestScore = int.MaxValue;
         for (var position = 0; position < length; position++)
@@ -1086,7 +1085,7 @@ public sealed partial class EnumValueSourceGenerator
             System.Array.Clear(counts, 0, counts.Length);
             int score = 0;
             foreach (int index in indexes)
-                score += 2 * counts[ctx.ValueUtf8Bytes[index][position]]++ + 1;
+                score += 2 * counts[values[index][position]]++ + 1;
             if (score >= bestScore)
                 continue;
             bestScore = score;
@@ -1111,28 +1110,24 @@ public sealed partial class EnumValueSourceGenerator
         source.AppendLine("        {");
         source.AppendLine("            if (TryReadDecoded(ref reader, out var decodedResult)) return decodedResult;");
         source.AppendLine("        }");
-        source.AppendLine("        else");
-        source.AppendLine("        {");
-        source.AppendLine("            global::System.ReadOnlySpan<byte> rawValue = reader.ValueSpan;");
-        AppendStjUtf8Lookup(source, ctx, standalone: false);
-        source.AppendLine("        }");
+        source.AppendLine("        else if (TryReadUtf8(reader.ValueSpan, out var result)) return result;");
     }
 
-    private static void AppendStjUtf8Lookup(StringBuilder source, in EnumSourceBuildContext ctx, bool standalone = true)
+    private static void AppendStjUtf8Lookup(StringBuilder source, in EnumSourceBuildContext ctx)
     {
-        if (standalone)
-        {
-            source.Append("    private static bool TryReadUtf8(global::System.ReadOnlySpan<byte> rawValue, out ")
-                  .Append(ctx.EnumTypeName).AppendLine(" result)");
-            source.AppendLine("    {");
-        }
+        var values = new byte[ctx.Instances.Count][];
+        var counts = new int[256];
+        source.Append("    private static bool TryReadUtf8(global::System.ReadOnlySpan<byte> rawValue, out ")
+              .Append(ctx.EnumTypeName).AppendLine(" result)");
+        source.AppendLine("    {");
         source.AppendLine("            switch (rawValue.Length)");
         source.AppendLine("            {");
 
         var lengths = new global::System.Collections.Generic.SortedDictionary<int, global::System.Collections.Generic.List<int>>();
         for (var i = 0; i < ctx.Instances.Count; i++)
         {
-            int byteCount = ctx.ValueUtf8Bytes[i].Length;
+            values[i] = Encoding.UTF8.GetBytes(ctx.Instances[i].StringValue ?? string.Empty);
+            int byteCount = values[i].Length;
             if (!lengths.TryGetValue(byteCount, out global::System.Collections.Generic.List<int>? indexes))
             {
                 indexes = new global::System.Collections.Generic.List<int>();
@@ -1151,17 +1146,17 @@ public sealed partial class EnumValueSourceGenerator
             if (lengthGroup.Key == 0 || lengthGroup.Value.Count == 1)
             {
                 foreach (int index in lengthGroup.Value)
-                    AppendUtf8Equals(source, ctx, index, 5, standalone);
+                    AppendUtf8Equals(source, ctx, index, 5);
             }
             else
             {
-                int dispatchIndex = GetUtf8DispatchIndex(ctx, lengthGroup.Value, lengthGroup.Key);
+                int dispatchIndex = GetUtf8DispatchIndex(values, lengthGroup.Value, lengthGroup.Key, counts);
                 source.Append("                    switch (rawValue[").Append(dispatchIndex).AppendLine("])");
                 source.AppendLine("                    {");
                 var firstBytes = new global::System.Collections.Generic.SortedDictionary<byte, global::System.Collections.Generic.List<int>>();
                 foreach (int index in lengthGroup.Value)
                 {
-                    byte firstByte = ctx.ValueUtf8Bytes[index][dispatchIndex];
+                    byte firstByte = values[index][dispatchIndex];
                     if (!firstBytes.TryGetValue(firstByte, out global::System.Collections.Generic.List<int>? indexes))
                     {
                         indexes = new global::System.Collections.Generic.List<int>();
@@ -1177,7 +1172,7 @@ public sealed partial class EnumValueSourceGenerator
                           .Append(firstByteGroup.Key)
                           .AppendLine(":");
                     foreach (int index in firstByteGroup.Value)
-                        AppendUtf8Equals(source, ctx, index, 7, standalone);
+                        AppendUtf8Equals(source, ctx, index, 7);
                     source.AppendLine("                            break;");
                 }
 
@@ -1188,20 +1183,17 @@ public sealed partial class EnumValueSourceGenerator
         }
 
         source.AppendLine("            }");
-        if (standalone)
-        {
-            source.AppendLine("        result = default!;");
-            source.AppendLine("        return false;");
-            source.AppendLine("    }");
-        }
+        source.AppendLine("        result = default!;");
+        source.AppendLine("        return false;");
+        source.AppendLine("    }");
     }
 
-    private static void AppendUtf8Equals(StringBuilder source, in EnumSourceBuildContext ctx, int index, int indentLevel, bool standalone)
+    private static void AppendUtf8Equals(StringBuilder source, in EnumSourceBuildContext ctx, int index, int indentLevel)
     {
         EnumInstance instance = ctx.Instances[index];
         source.Append(' ', indentLevel * 4).Append("if (global::System.MemoryExtensions.SequenceEqual(rawValue, ")
-              .Append(instance.ValueLiteral).Append(standalone ? "u8)) { result = " : "u8)) { return ").Append(ctx.EnumTypeName).Append('.')
-              .Append(instance.Name).AppendLine(standalone ? "; return true; }" : "; }");
+              .Append(instance.ValueLiteral).Append("u8)) { result = ").Append(ctx.EnumTypeName).Append('.')
+              .Append(instance.Name).AppendLine("; return true; }");
     }
 
     private static void AppendStjValueTextEquals(StringBuilder source, in EnumSourceBuildContext ctx, int instanceIndex, int indentLevel)

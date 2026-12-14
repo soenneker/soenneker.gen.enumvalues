@@ -24,7 +24,9 @@ internal sealed class EnumInstance
     /// <summary>Invariant string form of the value for JSON property names (numeric/bool/Guid etc.).</summary>
     public string? ValueJsonString { get; }
 
-    public Location Location { get; }
+    public Location Location { get; private set; }
+
+    internal void ReleaseLocation() => Location = Location.None;
 
     public byte? Id { get; }
 
