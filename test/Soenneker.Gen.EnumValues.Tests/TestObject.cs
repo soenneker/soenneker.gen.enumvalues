@@ -2,5 +2,5 @@
 
 public class TestObject
 {
-    public Enums.ColorCode ColorCode { get; set; } = default!;
+    public Enums.ColorCode ColorCode { get; set; }
 }
