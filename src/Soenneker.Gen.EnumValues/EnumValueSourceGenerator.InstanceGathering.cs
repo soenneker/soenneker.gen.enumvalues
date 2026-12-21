@@ -303,7 +303,7 @@ public sealed partial class EnumValueSourceGenerator
                     return true;
                 default:
                 {
-                    if (valueType.ToDisplayString() == "System.Guid")
+                    if (valueType.Name == "Guid" && valueType.ToDisplayString() == "System.Guid")
                     {
                         string text = Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty;
                         converted = Guid.Parse(text);
@@ -348,7 +348,7 @@ public sealed partial class EnumValueSourceGenerator
                 jsonString = new string((char)value, 1);
                 return true;
             default:
-                if (valueType.ToDisplayString() == "System.Guid")
+                if (valueType.Name == "Guid" && valueType.ToDisplayString() == "System.Guid")
                 {
                     jsonString = ((Guid)value).ToString();
                     return true;
@@ -402,7 +402,7 @@ public sealed partial class EnumValueSourceGenerator
                 return true;
             default:
             {
-                if (valueType.ToDisplayString() == "System.Guid")
+                if (valueType.Name == "Guid" && valueType.ToDisplayString() == "System.Guid")
                 {
                     literal = "new global::System.Guid(\"" + value + "\")";
                     return true;

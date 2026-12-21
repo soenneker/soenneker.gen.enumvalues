@@ -51,7 +51,7 @@ public sealed partial class EnumValueSourceGenerator
                     "        if (reader.TokenType != global::System.Text.Json.JsonTokenType.True && reader.TokenType != global::System.Text.Json.JsonTokenType.False) throw new global::System.Text.Json.JsonException(\"Expected bool value. Token type: \" + reader.TokenType + \".\"); bool rawValue = reader.GetBoolean();";
             default:
             {
-                if (valueType.ToDisplayString() == "System.Guid")
+                if (valueType.Name == "Guid" && valueType.ToDisplayString() == "System.Guid")
                     return
                         "        if (reader.TokenType != global::System.Text.Json.JsonTokenType.String) throw new global::System.Text.Json.JsonException(\"Expected Guid string value. Token type: \" + reader.TokenType + \".\"); global::System.Guid rawValue = reader.GetGuid();";
 
@@ -156,7 +156,7 @@ public sealed partial class EnumValueSourceGenerator
             case SpecialType.System_Char:
                 return "        if (s.Length == 1 && " + enumTypeName + ".TryFromValue(s[0], out var result))\r\n";
             default:
-                if (valueType.ToDisplayString() == "System.Guid")
+                if (valueType.Name == "Guid" && valueType.ToDisplayString() == "System.Guid")
                     return "        if (global::System.Guid.TryParse(s, out var v) && " + enumTypeName + ".TryFromValue(v, out var result))\r\n";
                 return "        if (" + enumTypeName + ".TryFromValue(default!, out var result))\r\n"; // fallback that will not match
         }

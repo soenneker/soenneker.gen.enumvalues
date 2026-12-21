@@ -222,9 +222,8 @@ public sealed partial class EnumValueSourceGenerator
         for (var i = 0; i < ctx.Instances.Count; i++)
         {
             byte instanceId = ctx.Instances[i].Id ?? (byte)(i + 1);
-            string caseExpr = ctx.IsStringValue ? "\"" + EscapeString(ctx.Instances[i].StringValue ?? "") + "\"" : ctx.Instances[i].ValueLiteral;
             source.Append("        ")
-                  .Append(caseExpr)
+                  .Append(ctx.Instances[i].ValueLiteral)
                   .Append(" => ")
                   .Append(instanceId)
                   .AppendLine(",");
@@ -313,7 +312,10 @@ public sealed partial class EnumValueSourceGenerator
         if (emittedInstance)
             source.AppendLine();
 
-        source.Append("    private static readonly ")
+        // Delay the array until enumeration so the partial type's fields have initialized.
+        source.AppendLine("    private static class __list");
+        source.AppendLine("    {");
+        source.Append("        internal static readonly ")
               .Append(ctx.EnumTypeName)
               .Append("[] __values = new[] { ");
         for (var i = 0; i < ctx.Instances.Count; i++)
@@ -324,10 +326,7 @@ public sealed partial class EnumValueSourceGenerator
         }
 
         source.AppendLine(" };");
-        source.AppendLine();
-        source.Append("    private static readonly global::System.Collections.Generic.IReadOnlyList<")
-              .Append(ctx.EnumTypeName)
-              .AppendLine("> __list = __values;");
+        source.AppendLine("    }");
         source.AppendLine();
         AppendXmlSummary(source, "    ", "Gets a span of all defined instances.");
         source.Append("    public static global::System.ReadOnlySpan<")
@@ -336,7 +335,7 @@ public sealed partial class EnumValueSourceGenerator
         source.AppendLine("    {");
         source.AppendLine(
             "        [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]");
-        source.AppendLine("        get => __values;");
+        source.AppendLine("        get => __list.__values;");
         source.AppendLine("    }");
         source.AppendLine();
 
@@ -347,7 +346,7 @@ public sealed partial class EnumValueSourceGenerator
         source.AppendLine("    {");
         source.AppendLine(
             "        [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]");
-        source.AppendLine("        get => __list;");
+        source.AppendLine("        get => __list.__values;");
         source.AppendLine("    }");
         source.AppendLine();
     }
@@ -930,19 +929,18 @@ public sealed partial class EnumValueSourceGenerator
             source.AppendLine("        {");
             for (var i = 0; i < ctx.Instances.Count; i++)
             {
-                string jsonStr = ctx.Instances[i].ValueJsonString ?? ctx.Instances[i].ValueLiteral;
                 source.Append("            case ")
                       .Append(ctx.EnumTypeName)
                       .Append('.')
                       .Append(ctx.Instances[i].Name)
-                      .Append("Value: writer.WriteStringValue(\"")
-                      .Append(EscapeString(jsonStr))
-                      .Append("\"u8); return;")
+                      .Append("Value: writer.WriteStringValue(")
+                      .Append(ctx.Instances[i].ValueLiteral)
+                      .Append("u8); return;")
                       .AppendLine();
             }
 
             source.Append("            default: ")
-                  .Append(ctx.StjWriteValueCode.Replace("{VALUE_EXPRESSION}", "value.Value"))
+                  .Append(ctx.StjWriteValueCode)
                   .AppendLine();
             source.AppendLine("                return;");
             source.AppendLine("        }");
@@ -952,7 +950,7 @@ public sealed partial class EnumValueSourceGenerator
         {
             source.AppendLine("    {");
             source.Append("        ")
-                  .Append(ctx.StjWriteValueCode.Replace("{VALUE_EXPRESSION}", "value.Value"))
+                  .Append(ctx.StjWriteValueCode)
                   .AppendLine();
             source.AppendLine("    }");
         }
@@ -997,14 +995,13 @@ public sealed partial class EnumValueSourceGenerator
             source.AppendLine("        {");
             for (var i = 0; i < ctx.Instances.Count; i++)
             {
-                string jsonStr = ctx.Instances[i].ValueJsonString ?? ctx.Instances[i].ValueLiteral;
                 source.Append("            case ")
                       .Append(ctx.EnumTypeName)
                       .Append('.')
                       .Append(ctx.Instances[i].Name)
-                      .Append("Value: writer.WritePropertyName(\"")
-                      .Append(EscapeString(jsonStr))
-                      .Append("\"u8); return;")
+                      .Append("Value: writer.WritePropertyName(")
+                      .Append(ctx.Instances[i].ValueLiteral)
+                      .Append("u8); return;")
                       .AppendLine();
             }
 
@@ -1058,17 +1055,26 @@ public sealed partial class EnumValueSourceGenerator
         source.AppendLine("            int written = reader.CopyString(decoded);");
         source.AppendLine("            return TryReadUtf8(decoded.Slice(0, written), out result);");
         source.AppendLine("        }");
-        source.AppendLine("#endif");
-        // Long inputs and older runtimes use the reader's allocation-free comparison.
-        // No stack allocation is sized from untrusted input.
+        // A UTF-16 code unit needs at most six bytes in escaped JSON. For short
+        // constants, only older runtimes need the linear fallback.
+        bool fitsDecodedBuffer = true;
+        foreach (EnumInstance instance in ctx.Instances)
+        {
+            if (instance.StringValue is null || instance.StringValue.Length > 256 / 6)
+            {
+                fitsDecodedBuffer = false;
+                break;
+            }
+        }
+        source.AppendLine(fitsDecodedBuffer ? "#else" : "#endif");
         for (var i = 0; i < ctx.Instances.Count; i++)
         {
-            source.Append("        if (reader.ValueTextEquals(").Append(ctx.Instances[i].ValueLiteral).AppendLine("u8))");
-            source.AppendLine("        {");
-            source.Append("            result = ").Append(ctx.EnumTypeName).Append('.').Append(ctx.Instances[i].Name).AppendLine(";");
-            source.AppendLine("            return true;");
-            source.AppendLine("        }");
+            source.Append("        if (reader.ValueTextEquals(").Append(ctx.Instances[i].ValueLiteral)
+                  .Append("u8)) { result = ").Append(ctx.EnumTypeName).Append('.').Append(ctx.Instances[i].Name)
+                  .AppendLine("; return true; }");
         }
+        if (fitsDecodedBuffer)
+            source.AppendLine("#endif");
         source.AppendLine("        result = default!;");
         source.AppendLine("        return false;");
         source.AppendLine("    }");

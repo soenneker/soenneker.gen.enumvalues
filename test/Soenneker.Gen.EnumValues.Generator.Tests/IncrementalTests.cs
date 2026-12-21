@@ -38,6 +38,24 @@ public sealed class IncrementalTests
     private static GeneratedSourceResult Code(GeneratorDriver driver) => driver.GetRunResult().Results.Single().GeneratedSources.Single(s => s.HintName == "Codes.EnumValues.g.cs");
 
     [Test]
+    public void Values_initialize_after_fields_even_when_generated_source_is_first()
+    {
+        var input = Compilation();
+        var generated = Run(Driver(), input).GetRunResult().GeneratedTrees;
+        var reversed = input.RemoveAllSyntaxTrees().AddSyntaxTrees(generated.Concat(input.SyntaxTrees));
+
+        using var buffer = new MemoryStream();
+        var result = reversed.Emit(buffer);
+        Check(result.Success, string.Join("\n", result.Diagnostics));
+        var assembly = System.Reflection.Assembly.Load(buffer.ToArray());
+        var type = assembly.GetType("Probe.Codes", throwOnError: true)!;
+        var values = (System.Collections.IList)type.GetProperty("List")!.GetValue(null)!;
+        object? declared = type.GetField("A")!.GetValue(null);
+        Check(declared is not null && values.Count == 2 && values.Contains(declared), "The declared value was not initialized.");
+        Check(!values.Contains(null), "The enum list contained a null reference.");
+    }
+
+    [Test]
     public void Unrelated_edit_reuses_source_output()
     {
         var compilation = Compilation();
