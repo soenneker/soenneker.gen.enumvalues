@@ -76,12 +76,11 @@ public sealed partial class EnumValueSourceGenerator
                 for (var i = 0; i < ctx.Instances.Count; i++)
                 {
                     byte instanceId = ctx.Instances[i].Id ?? (byte)(i + 1);
-                    string valueConst = ctx.Instances[i].Name + "Value";
                     source.Append("        ")
                           .Append(instanceId)
                           .Append(" => ")
-                          .Append(valueConst)
-                          .AppendLine(",");
+                          .Append(ctx.Instances[i].Name)
+                          .AppendLine("Value,");
                 }
 
                 source.AppendLine("        _ => \"\"");
@@ -124,12 +123,11 @@ public sealed partial class EnumValueSourceGenerator
                     for (var i = 0; i < ctx.Instances.Count; i++)
                     {
                         byte instanceId = ctx.Instances[i].Id ?? (byte)(i + 1);
-                        string nameConst = ctx.Instances[i].Name + "Name";
                         source.Append("            ")
                               .Append(instanceId)
                               .Append(" => ")
-                              .Append(nameConst)
-                              .AppendLine(",");
+                              .Append(ctx.Instances[i].Name)
+                              .AppendLine("Name,");
                     }
 
                     source.AppendLine("            _ => \"\"");
@@ -172,12 +170,11 @@ public sealed partial class EnumValueSourceGenerator
                 for (var i = 0; i < ctx.Instances.Count; i++)
                 {
                     byte instanceId = ctx.Instances[i].Id ?? (byte)(i + 1);
-                    string nameConst = ctx.Instances[i].Name + "Name";
                     source.Append("        ")
                           .Append(instanceId)
                           .Append(" => ")
-                          .Append(nameConst)
-                          .AppendLine(",");
+                          .Append(ctx.Instances[i].Name)
+                          .AppendLine("Name,");
                 }
 
                 source.AppendLine("        _ => \"\"");
@@ -195,11 +192,15 @@ public sealed partial class EnumValueSourceGenerator
             {
                 if (i > 0)
                     source.Append("     : ");
-                string condition = ctx.IsReferenceType
-                    ? "global::System.Object.ReferenceEquals(this, " + ctx.Instances[i].Name + ")"
-                    : "global::System.Collections.Generic.EqualityComparer<" + ctx.EnumTypeName + ">.Default.Equals(this, " + ctx.Instances[i].Name + ")";
-                source.Append(condition)
-                      .Append(" ? \"")
+                if (ctx.IsReferenceType)
+                    source.Append("global::System.Object.ReferenceEquals(this, ");
+                else
+                    source.Append("global::System.Collections.Generic.EqualityComparer<")
+                          .Append(ctx.EnumTypeName)
+                          .Append(">.Default.Equals(this, ");
+
+                source.Append(ctx.Instances[i].Name)
+                      .Append(") ? \"")
                       .Append(EscapeString(ctx.Instances[i].Name))
                       .Append('"');
                 if (i < ctx.Instances.Count - 1)
@@ -243,7 +244,6 @@ public sealed partial class EnumValueSourceGenerator
 
         for (var i = 0; i < ctx.Instances.Count; i++)
         {
-            string valueFieldName = ctx.Instances[i].Name + "Value";
             if (!canEmitConstant || ctx.ExistingValueConstants[i])
                 continue;
 
@@ -251,8 +251,8 @@ public sealed partial class EnumValueSourceGenerator
             source.Append("    public const ")
                   .Append(ctx.ValueTypeName)
                   .Append(' ')
-                  .Append(valueFieldName)
-                  .Append(" = ")
+                  .Append(ctx.Instances[i].Name)
+                  .Append("Value = ")
                   .Append(ctx.Instances[i].ValueLiteral)
                   .AppendLine(";");
         }
@@ -265,13 +265,12 @@ public sealed partial class EnumValueSourceGenerator
         {
             for (var i = 0; i < ctx.Instances.Count; i++)
             {
-                string nameFieldName = ctx.Instances[i].Name + "Name";
                 if (ctx.ExistingNameConstants[i])
                     continue;
                 emittedNameConstant = true;
                 source.Append("    public const string ")
-                      .Append(nameFieldName)
-                      .Append(" = \"")
+                      .Append(ctx.Instances[i].Name)
+                      .Append("Name = \"")
                       .Append(EscapeString(ctx.Instances[i].Name))
                       .AppendLine("\";");
             }
@@ -564,12 +563,11 @@ public sealed partial class EnumValueSourceGenerator
                 for (var i = 0; i < ctx.Instances.Count; i++)
                 {
                     byte instanceId = ctx.Instances[i].Id ?? (byte)(i + 1);
-                    string valueConst = ctx.Instances[i].Name + "Value";
                     source.Append("        ")
                           .Append(instanceId)
                           .Append(" => other == ")
-                          .Append(valueConst)
-                          .AppendLine(",");
+                          .Append(ctx.Instances[i].Name)
+                          .AppendLine("Value,");
                 }
 
                 source.AppendLine("        _ => false");
